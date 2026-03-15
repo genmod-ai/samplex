@@ -41,6 +41,7 @@ export function clearCredentials(): void {
 interface ProjectConfig {
   slug?: string;
   name?: string;
+  organizationId?: string;
 }
 
 function projectConfigPath(): string {

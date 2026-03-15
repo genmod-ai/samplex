@@ -20,13 +20,19 @@ program
   .description("Deploy a directory to a preview URL")
   .option("-s, --slug <slug>", "Site slug (used in URL, saved to .samplex.config.json)")
   .option("-n, --name <name>", "Display name for the site")
+  .option("-o, --org <slug>", "Deploy to an organization (by slug)")
   .action(deployCommand);
 
-program.command("list").description("List your deployed sites").action(listCommand);
+program
+  .command("list")
+  .description("List your deployed sites")
+  .option("-o, --org <slug>", "List sites for an organization")
+  .action(listCommand);
 
 program
   .command("delete <slug>")
   .description("Delete a deployed site by its slug")
+  .option("-o, --org <slug>", "Delete from an organization")
   .action(deleteCommand);
 
 program
@@ -34,6 +40,7 @@ program
   .description("Initialize or view project config (.samplex.config.json)")
   .option("-s, --slug <slug>", "Set the site slug for this project")
   .option("-n, --name <name>", "Set a display name for the site")
+  .option("-o, --org <orgId>", "Set the organization ID for this project")
   .action(initCommand);
 
 program.parse();

@@ -6,6 +6,7 @@ import { Spinner } from "picospinner";
 import * as tar from "tar";
 import { rpcUpload } from "../lib/api.js";
 import { loadProjectConfig, saveProjectConfig } from "../lib/config.js";
+import { env } from "../lib/env.js";
 import { log } from "../lib/logger.js";
 import { validateSlug } from "../lib/validate.js";
 
@@ -52,7 +53,7 @@ function walkDir(dirPath: string, root?: string): { files: string[]; totalSize: 
 
 export async function deployCommand(
   dir?: string,
-  options?: { slug?: string; name?: string },
+  options?: { slug?: string; name?: string; org?: string },
 ): Promise<void> {
   const spinner = new Spinner("Preparing deploy...");
   spinner.start();
@@ -71,6 +72,11 @@ export async function deployCommand(
     // Resolve slug: --slug flag > .samplex.config.json > let server generate one
     const projectConfig = loadProjectConfig();
     const slug = options?.slug || projectConfig?.slug;
+
+    // Resolve org context: --org flag > config file > org API key auto-detect
+    const orgId = options?.org || projectConfig?.organizationId;
+    const isOrgApiKey = env.SAMPLEX_API_KEY?.startsWith("org_");
+    const isOrgContext = orgId || isOrgApiKey;
     if (slug) {
       const slugError = validateSlug(slug);
       if (slugError) {
@@ -117,6 +123,11 @@ export async function deployCommand(
     spinner.setText("Uploading...");
     const archiveBlob = new Blob([archiveBuffer], { type: "application/gzip" });
 
+    // For org API keys: server resolves org from the key via orgSiteRouter
+    // For --org flag or config: pass organizationId explicitly
+    const procedure = isOrgContext ? "orgSite.upload" : "site.upload";
+    const extraInput = orgId ? { organizationId: orgId } : {};
+
     const result = await rpcUpload<{
       siteId: string;
       url: string;
@@ -124,7 +135,7 @@ export async function deployCommand(
       filesUploaded: number;
       totalSize: number;
     }>(
-      "site.upload",
+      procedure,
       { blob: archiveBlob, fieldName: "archive" },
       {
         sha256,
@@ -132,13 +143,15 @@ export async function deployCommand(
         ...((options?.name || projectConfig?.name) && {
           name: options?.name || projectConfig?.name,
         }),
+        ...extraInput,
       },
     );
 
-    // Save slug + name to .samplex.config.json so subsequent deploys update the same site
+    // Save slug + name + org to .samplex.config.json so subsequent deploys update the same site
     saveProjectConfig({
       slug: result.siteSlug,
       ...(options?.name && { name: options.name }),
+      ...(orgId && { organizationId: orgId }),
     });
 
     spinner.succeed(

@@ -1,5 +1,7 @@
 import pc from "picocolors";
 import { rpc } from "../lib/api.js";
+import { loadProjectConfig } from "../lib/config.js";
+import { env } from "../lib/env.js";
 
 interface Site {
   siteSlug: string;
@@ -8,9 +10,16 @@ interface Site {
   status: string;
 }
 
-export async function listCommand(): Promise<void> {
+export async function listCommand(options?: { org?: string }): Promise<void> {
   try {
-    const sites = await rpc<Site[]>("site.list");
+    const projectConfig = loadProjectConfig();
+    const orgId = options?.org || projectConfig?.organizationId;
+    const isOrgApiKey = env.SAMPLEX_API_KEY?.startsWith("org_");
+    const isOrgContext = orgId || isOrgApiKey;
+
+    const sites = isOrgContext
+      ? await rpc<Site[]>("orgSite.list", orgId ? { organizationId: orgId } : undefined)
+      : await rpc<Site[]>("site.list");
 
     if (sites.length === 0) {
       console.log("No sites deployed yet. Run `samplex deploy` to get started.");
