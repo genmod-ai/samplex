@@ -136,4 +136,32 @@ describe("project config", () => {
       process.chdir(originalCwd);
     }
   });
+
+  it("saves and loads organizationId in project config", async () => {
+    const originalCwd = process.cwd();
+    process.chdir(tempDir);
+    try {
+      const { saveProjectConfig, loadProjectConfig } = await loadConfigModule();
+      saveProjectConfig({ organizationId: "org-123" });
+      const loaded = loadProjectConfig();
+      expect(loaded?.organizationId).toBe("org-123");
+    } finally {
+      process.chdir(originalCwd);
+    }
+  });
+
+  it("merges organizationId with existing config", async () => {
+    const originalCwd = process.cwd();
+    process.chdir(tempDir);
+    try {
+      const { saveProjectConfig, loadProjectConfig } = await loadConfigModule();
+      saveProjectConfig({ slug: "my-site" });
+      saveProjectConfig({ organizationId: "org-123" });
+      const loaded = loadProjectConfig();
+      expect(loaded?.slug).toBe("my-site");
+      expect(loaded?.organizationId).toBe("org-123");
+    } finally {
+      process.chdir(originalCwd);
+    }
+  });
 });

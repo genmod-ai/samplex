@@ -21,6 +21,18 @@ vi.mock("../../lib/logger.js", () => ({
   log: { debug: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 
+const { mockEnv } = vi.hoisted(() => ({
+  mockEnv: {
+    SAMPLEX_API_URL: "http://localhost:9999",
+    SAMPLEX_LOG_LEVEL: "silent",
+    SAMPLEX_API_KEY: "",
+  },
+}));
+
+vi.mock("../../lib/env.js", () => ({
+  env: mockEnv,
+}));
+
 // Shared spinner instance so tests can inspect calls after the command runs.
 const spinner = {
   text: "",
@@ -94,6 +106,7 @@ beforeEach(() => {
 
   // Re-apply default loadProjectConfig return after clearAllMocks resets it.
   loadProjectConfigMock.mockReturnValue(null);
+  mockEnv.SAMPLEX_API_KEY = "";
 });
 
 afterEach(() => {
@@ -324,5 +337,92 @@ describe("post-deploy config persistence", () => {
     expect(saveProjectConfigMock).toHaveBeenCalledWith(
       expect.objectContaining({ slug: "named-site", name: "My Named Site" }),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 7. Organization deploy routing
+// ---------------------------------------------------------------------------
+describe("organization deploy routing", () => {
+  it("--org flag routes to orgSite.upload with organizationId", async () => {
+    const distDir = join(tempDir, "dist");
+    mkdirSync(distDir);
+    writeFileSync(join(distDir, "index.html"), "hello");
+
+    process.chdir(tempDir);
+    rpcUploadMock.mockResolvedValue(DEFAULT_RESULT);
+
+    await deployCommand(undefined, { org: "org-456" });
+
+    expect(rpcUploadMock).toHaveBeenCalledOnce();
+    const [procedure, , input] = rpcUploadMock.mock.calls[0]!;
+    expect(procedure).toBe("orgSite.upload");
+    expect(input.organizationId).toBe("org-456");
+  });
+
+  it("config organizationId routes to orgSite.upload", async () => {
+    const distDir = join(tempDir, "dist");
+    mkdirSync(distDir);
+    writeFileSync(join(distDir, "index.html"), "hello");
+
+    process.chdir(tempDir);
+    loadProjectConfigMock.mockReturnValue({ organizationId: "org-from-config" });
+    rpcUploadMock.mockResolvedValue(DEFAULT_RESULT);
+
+    await deployCommand();
+
+    expect(rpcUploadMock).toHaveBeenCalledOnce();
+    const [procedure, , input] = rpcUploadMock.mock.calls[0]!;
+    expect(procedure).toBe("orgSite.upload");
+    expect(input.organizationId).toBe("org-from-config");
+  });
+
+  it("org API key auto-detection routes to orgSite.upload", async () => {
+    const distDir = join(tempDir, "dist");
+    mkdirSync(distDir);
+    writeFileSync(join(distDir, "index.html"), "hello");
+
+    process.chdir(tempDir);
+    mockEnv.SAMPLEX_API_KEY = "org_test_key_abc";
+    rpcUploadMock.mockResolvedValue(DEFAULT_RESULT);
+
+    await deployCommand();
+
+    expect(rpcUploadMock).toHaveBeenCalledOnce();
+    const [procedure, , input] = rpcUploadMock.mock.calls[0]!;
+    expect(procedure).toBe("orgSite.upload");
+    // org API key: server resolves org from key, so no explicit organizationId
+    expect(input.organizationId).toBeUndefined();
+  });
+
+  it("saves organizationId to config after org deploy", async () => {
+    const distDir = join(tempDir, "dist");
+    mkdirSync(distDir);
+    writeFileSync(join(distDir, "index.html"), "hello");
+
+    process.chdir(tempDir);
+    rpcUploadMock.mockResolvedValue(DEFAULT_RESULT);
+
+    await deployCommand(undefined, { org: "org-789" });
+
+    expect(saveProjectConfigMock).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org-789" }),
+    );
+  });
+
+  it("no org context uses site.upload", async () => {
+    const distDir = join(tempDir, "dist");
+    mkdirSync(distDir);
+    writeFileSync(join(distDir, "index.html"), "hello");
+
+    process.chdir(tempDir);
+    rpcUploadMock.mockResolvedValue(DEFAULT_RESULT);
+
+    await deployCommand();
+
+    expect(rpcUploadMock).toHaveBeenCalledOnce();
+    const [procedure, , input] = rpcUploadMock.mock.calls[0]!;
+    expect(procedure).toBe("site.upload");
+    expect(input.organizationId).toBeUndefined();
   });
 });
