@@ -20,19 +20,28 @@ program
   .description("Deploy a directory to a preview URL")
   .option("-s, --slug <slug>", "Site slug (used in URL, saved to .samplex.config.json)")
   .option("-n, --name <name>", "Display name for the site")
-  .option("-o, --org <slug>", "Deploy to an organization (by slug)")
+  .option(
+    "-o, --org <organizationId>",
+    "Deploy to an organization (its ID, saved to .samplex.config.json)",
+  )
+  .option(
+    "--personal",
+    "Deploy to your personal account one time (does not change the organization of the project)",
+  )
   .action(deployCommand);
 
 program
   .command("list")
   .description("List your deployed sites")
-  .option("-o, --org <slug>", "List sites for an organization")
+  .option("-o, --org <organizationId>", "List the sites of an organization")
+  .option("--personal", "Use your personal account, and not the organization of the project")
   .action(listCommand);
 
 program
   .command("delete <slug>")
   .description("Delete a deployed site by its slug")
-  .option("-o, --org <slug>", "Delete from an organization")
+  .option("-o, --org <organizationId>", "Delete a site of an organization")
+  .option("--personal", "Use your personal account, and not the organization of the project")
   .action(deleteCommand);
 
 program
@@ -40,7 +49,11 @@ program
   .description("Initialize or view project config (.samplex.config.json)")
   .option("-s, --slug <slug>", "Set the site slug for this project")
   .option("-n, --name <name>", "Set a display name for the site")
-  .option("-o, --org <orgId>", "Set the organization ID for this project")
+  .option("-o, --org <organizationId>", "Set the organization ID for this project")
+  .option(
+    "--personal",
+    "Set your personal account for this project, and remove the organization ID",
+  )
   .action(initCommand);
 
 program.parse();

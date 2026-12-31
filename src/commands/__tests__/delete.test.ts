@@ -117,20 +117,20 @@ describe("delete — with --org flag", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 3. Org API key — uses orgSite.delete
+// 3. Org API key without the ID of the organization
 // ---------------------------------------------------------------------------
 describe("delete — with org API key", () => {
-  it("calls rpc with orgSite.delete when API key starts with org_", async () => {
+  it("stops with the solution when the key is an organization's and there is no ID", async () => {
     mockEnv.SAMPLEX_API_KEY = "org_test_key_abc";
-    rpcMock.mockResolvedValue(undefined);
 
-    await deleteCommand("my-site");
+    await expect(deleteCommand("my-site")).rejects.toThrow("process.exit");
+    expect(spinner.fail).toHaveBeenCalledWith(expect.stringContaining("--org <organizationId>"));
 
-    expect(rpcMock).toHaveBeenCalledOnce();
-    const [procedure, input] = rpcMock.mock.calls[0]!;
-    expect(procedure).toBe("orgSite.delete");
-    // orgId is undefined (resolved from key), siteSlug is the slug
-    expect(input).toEqual({ organizationId: undefined, siteSlug: "my-site" });
+    await expect(deleteCommand("my-site", { personal: true })).rejects.toThrow("process.exit");
+    expect(spinner.fail).toHaveBeenLastCalledWith(
+      expect.stringContaining("cannot use your personal account"),
+    );
+    expect(rpcMock).not.toHaveBeenCalled();
   });
 });
 
@@ -138,15 +138,25 @@ describe("delete — with org API key", () => {
 // 4. Config organizationId — uses orgSite.delete
 // ---------------------------------------------------------------------------
 describe("delete — with config organizationId", () => {
-  it("calls rpc with orgSite.delete when config has organizationId", async () => {
+  it("does not take the organization from the file: a delete says where", async () => {
     loadProjectConfigMock.mockReturnValue({ organizationId: "org-from-config" });
     rpcMock.mockResolvedValue(undefined);
 
-    await deleteCommand("my-site");
+    await expect(deleteCommand("my-site")).rejects.toThrow("process.exit");
+    expect(spinner.fail).toHaveBeenCalledWith(expect.stringContaining("--org org-from-config"));
+    expect(rpcMock).not.toHaveBeenCalled();
 
-    expect(rpcMock).toHaveBeenCalledOnce();
-    const [procedure, input] = rpcMock.mock.calls[0]!;
-    expect(procedure).toBe("orgSite.delete");
-    expect(input).toEqual({ organizationId: "org-from-config", siteSlug: "my-site" });
+    await deleteCommand("my-site", { personal: true });
+    expect(rpcMock).toHaveBeenLastCalledWith("site.delete", { slug: "my-site" });
+    await deleteCommand("my-site", { org: "org-from-config" });
+    expect(rpcMock).toHaveBeenLastCalledWith("orgSite.delete", {
+      organizationId: "org-from-config",
+      siteSlug: "my-site",
+    });
+  });
+
+  it("refuses an empty --org, as from a variable that is not set", async () => {
+    await expect(deleteCommand("my-site", { org: "" })).rejects.toThrow("process.exit");
+    expect(rpcMock).not.toHaveBeenCalled();
   });
 });

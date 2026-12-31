@@ -90,20 +90,16 @@ describe("list — with --org flag", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 3. Org API key — uses orgSite.list without explicit organizationId
+// 3. Org API key without the ID of the organization
 // ---------------------------------------------------------------------------
 describe("list — with org API key", () => {
-  it("calls rpc with orgSite.list when API key starts with org_", async () => {
+  it("stops with the solution when the key is an organization's and there is no ID", async () => {
     mockEnv.SAMPLEX_API_KEY = "org_test_key_abc";
-    rpcMock.mockResolvedValue(SAMPLE_SITES);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await listCommand();
-
-    expect(rpcMock).toHaveBeenCalledOnce();
-    const [procedure, input] = rpcMock.mock.calls[0]!;
-    expect(procedure).toBe("orgSite.list");
-    // Server resolves org from key; no explicit organizationId
-    expect(input).toBeUndefined();
+    await expect(listCommand()).rejects.toThrow("process.exit");
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("--org <organizationId>"));
+    expect(rpcMock).not.toHaveBeenCalled();
   });
 });
 

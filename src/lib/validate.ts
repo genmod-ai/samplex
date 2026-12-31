@@ -1,3 +1,5 @@
+import { plain } from "./text.js";
+
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 
 export function validateSlug(slug: string): string | null {
@@ -10,4 +12,9 @@ export function validateSlug(slug: string): string | null {
     return 'Slug cannot contain consecutive hyphens ("--" is used as a separator)';
   }
   return null;
+}
+
+export function assertSlug(slug: string): void {
+  const error = validateSlug(slug);
+  if (error) throw new Error(`Invalid slug "${plain(slug)}": ${error}`);
 }

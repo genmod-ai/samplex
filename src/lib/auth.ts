@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import callbackHtml from "./callback.html";
 import { apiFetch, apiUrl } from "./http";
+import { plain } from "./text";
 
 function renderCallbackPage(success: boolean): string {
   return callbackHtml
@@ -130,7 +131,7 @@ export async function exchangeCodeForTokens(
 
   if (!response.ok) {
     const err = await response.text();
-    throw new Error(`Token exchange failed: ${err}`);
+    throw new Error(`Token exchange failed: ${plain(err)}`);
   }
 
   return (await response.json()) as {

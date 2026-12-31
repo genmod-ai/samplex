@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 
 const CONFIG_DIR = join(homedir(), ".samplex");
 const CREDENTIALS_FILE = join(CONFIG_DIR, "credentials.json");
-const PROJECT_CONFIG_FILE = ".samplex.config.json";
+export const PROJECT_CONFIG_FILE = ".samplex.config.json";
 
 interface Credentials {
   accessToken: string;
@@ -38,7 +38,7 @@ export function clearCredentials(): void {
 
 // --- Project config (.samplex.config.json in project root) ---
 
-interface ProjectConfig {
+export interface ProjectConfig {
   slug?: string;
   name?: string;
   organizationId?: string;
@@ -50,14 +50,34 @@ function projectConfigPath(): string {
 
 export function loadProjectConfig(): ProjectConfig | null {
   const path = projectConfigPath();
-  if (!existsSync(path)) return null;
+  let text: string;
   try {
-    return JSON.parse(readFileSync(path, "utf-8"));
-  } catch {
-    return null;
+    text = readFileSync(path, "utf-8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
   }
+  let config: unknown;
+  try {
+    config = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    config = undefined;
+  }
+  // Without this, a damaged file would send an organization's site to the personal account.
+  if (typeof config !== "object" || config === null || Array.isArray(config))
+    throw new Error(`${PROJECT_CONFIG_FILE} is not correct JSON. Correct the file, or delete it.`);
+  const fields = config as Record<string, unknown>;
+  for (const key of ["slug", "name", "organizationId"] as const) {
+    const value = fields[key] ?? "";
+    if (typeof value !== "string")
+      throw new Error(`"${key}" in ${PROJECT_CONFIG_FILE} must be text.`);
+    // An empty field is the same as no field.
+    if (value.trim() === "") delete fields[key];
+  }
+  return fields;
 }
 
+/** Changes the fields that are given; one that is `undefined` is removed from the file. */
 export function saveProjectConfig(config: ProjectConfig): void {
   const path = projectConfigPath();
   const existing = loadProjectConfig() || {};

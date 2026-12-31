@@ -13,6 +13,7 @@ vi.mock("../../lib/api.js", () => ({
 }));
 
 vi.mock("../../lib/config.js", () => ({
+  PROJECT_CONFIG_FILE: ".samplex.config.json",
   loadProjectConfig: vi.fn(() => null),
   saveProjectConfig: vi.fn(),
 }));
@@ -37,6 +38,7 @@ vi.mock("../../lib/env.js", () => ({
 const spinner = {
   text: "",
   start: vi.fn(),
+  info: vi.fn(),
   setText: vi.fn((t: string) => {
     spinner.text = t;
   }),
@@ -92,6 +94,7 @@ beforeEach(() => {
     spinner.text = t;
   });
   spinner.succeed.mockReset();
+  spinner.info.mockReset();
   spinner.fail.mockReset();
   spinner.stop.mockReset();
 
@@ -377,22 +380,21 @@ describe("organization deploy routing", () => {
     expect(input.organizationId).toBe("org-from-config");
   });
 
-  it("org API key auto-detection routes to orgSite.upload", async () => {
+  it("an organization API key without an ID stops with the solution, and uploads nothing", async () => {
     const distDir = join(tempDir, "dist");
     mkdirSync(distDir);
     writeFileSync(join(distDir, "index.html"), "hello");
 
     process.chdir(tempDir);
     mockEnv.SAMPLEX_API_KEY = "org_test_key_abc";
+
+    await expect(deployCommand()).rejects.toThrow("process.exit");
+    expect(spinner.fail).toHaveBeenCalledWith(expect.stringContaining("--org <organizationId>"));
+    expect(rpcUploadMock).not.toHaveBeenCalled();
+
     rpcUploadMock.mockResolvedValue(DEFAULT_RESULT);
-
-    await deployCommand();
-
-    expect(rpcUploadMock).toHaveBeenCalledOnce();
-    const [procedure, , input] = rpcUploadMock.mock.calls[0]!;
-    expect(procedure).toBe("orgSite.upload");
-    // org API key: server resolves org from key, so no explicit organizationId
-    expect(input.organizationId).toBeUndefined();
+    await deployCommand(undefined, { org: "org-456" });
+    expect(rpcUploadMock.mock.calls[0]![2].organizationId).toBe("org-456");
   });
 
   it("saves organizationId to config after org deploy", async () => {
@@ -408,6 +410,74 @@ describe("organization deploy routing", () => {
     expect(saveProjectConfigMock).toHaveBeenCalledWith(
       expect.objectContaining({ organizationId: "org-789" }),
     );
+  });
+
+  it("does not use the slug and name of a site of a different owner", async () => {
+    const distDir = join(tempDir, "dist");
+    mkdirSync(distDir);
+    writeFileSync(join(distDir, "index.html"), "hello");
+    process.chdir(tempDir);
+    rpcUploadMock.mockResolvedValue(DEFAULT_RESULT);
+    const sent = () => rpcUploadMock.mock.calls.at(-1)! as [string, unknown, object];
+
+    // A colleague can have the same slug in the organization, and the upload would replace that site.
+    loadProjectConfigMock.mockReturnValue({ slug: "my-site", name: "Mine" });
+    await deployCommand(undefined, { org: "org-1" });
+    expect(sent()[2]).toEqual({ sha256: expect.any(String), organizationId: "org-1" });
+
+    loadProjectConfigMock.mockReturnValue({ slug: "their-site", organizationId: "org-1" });
+    await deployCommand(undefined, { personal: true });
+    expect(sent()[0]).toBe("site.upload");
+    expect(sent()[2]).toEqual({ sha256: expect.any(String) });
+    // One deploy to a personal account must not move a team's project there.
+    expect(saveProjectConfigMock).toHaveBeenCalledOnce();
+
+    await deployCommand();
+    expect(sent()[2]).toMatchObject({ slug: "their-site", organizationId: "org-1" });
+  });
+
+  it("shows the account and the site before the upload, and which of them the file selected", async () => {
+    mkdirSync(join(tempDir, "dist"));
+    writeFileSync(join(tempDir, "dist", "index.html"), "hello");
+    process.chdir(tempDir);
+    const print = vi.spyOn(console, "log").mockImplementation(() => {});
+    let before = "";
+    rpcUploadMock.mockImplementation(async () => {
+      before = [...spinner.info.mock.calls, ...print.mock.calls].flat().join("\n");
+      return DEFAULT_RESULT;
+    });
+
+    loadProjectConfigMock.mockReturnValue({ slug: "their-site", organizationId: "org-1" });
+    await deployCommand();
+    expect(before).toMatch(/organization org-1 \(from .*their-site.* \(from /);
+
+    print.mockClear();
+    spinner.info.mockClear();
+    await deployCommand(undefined, { personal: true });
+    expect(before).toContain("your personal account, a new site");
+    expect(before).toContain('The slug "their-site"');
+  });
+
+  it("does not call a live site a failed deploy when the file cannot be saved", async () => {
+    mkdirSync(join(tempDir, "dist"));
+    writeFileSync(join(tempDir, "dist", "index.html"), "hello");
+    process.chdir(tempDir);
+    const print = vi.spyOn(console, "error").mockImplementation(() => {});
+    rpcUploadMock.mockResolvedValue(DEFAULT_RESULT);
+    saveProjectConfigMock.mockImplementationOnce(() => {
+      throw new Error("read-only");
+    });
+    await deployCommand();
+    expect(spinner.succeed).toHaveBeenCalledOnce();
+    expect(print.mock.calls.flat().join()).toContain("--slug my-site");
+  });
+
+  it("refuses an empty --org, and --org with --personal", async () => {
+    mkdirSync(join(tempDir, "dist"));
+    process.chdir(tempDir);
+    for (const options of [{ org: " " }, { org: "org-1", personal: true }])
+      await expect(deployCommand(undefined, options)).rejects.toThrow("process.exit");
+    expect(rpcUploadMock).not.toHaveBeenCalled();
   });
 
   it("no org context uses site.upload", async () => {

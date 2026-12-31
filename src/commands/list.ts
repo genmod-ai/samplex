@@ -1,7 +1,8 @@
 import pc from "picocolors";
 import { rpc } from "../lib/api.js";
 import { loadProjectConfig } from "../lib/config.js";
-import { env } from "../lib/env.js";
+import { organizationFor, ownerText, type OwnerOptions } from "../lib/organization.js";
+import { plain } from "../lib/text.js";
 
 interface Site {
   siteSlug: string;
@@ -10,15 +11,12 @@ interface Site {
   status: string;
 }
 
-export async function listCommand(options?: { org?: string }): Promise<void> {
+export async function listCommand(options?: OwnerOptions): Promise<void> {
   try {
-    const projectConfig = loadProjectConfig();
-    const orgId = options?.org || projectConfig?.organizationId;
-    const isOrgApiKey = env.SAMPLEX_API_KEY?.startsWith("org_");
-    const isOrgContext = orgId || isOrgApiKey;
+    const organizationId = organizationFor(options, loadProjectConfig());
 
-    const sites = isOrgContext
-      ? await rpc<Site[]>("orgSite.list", orgId ? { organizationId: orgId } : undefined)
+    const sites = organizationId
+      ? await rpc<Site[]>("orgSite.list", { organizationId })
       : await rpc<Site[]>("site.list");
 
     if (sites.length === 0) {
@@ -26,7 +24,7 @@ export async function listCommand(options?: { org?: string }): Promise<void> {
       return;
     }
 
-    console.log(pc.bold("\nYour sites:\n"));
+    console.log(pc.bold(`\nSites of ${ownerText(organizationId)}:\n`));
     console.log(
       pc.gray("  " + "SLUG".padEnd(25) + "SIZE".padEnd(10) + "VIEWS".padEnd(10) + "STATUS"),
     );
@@ -36,7 +34,7 @@ export async function listCommand(options?: { org?: string }): Promise<void> {
       const size = `${(s.bundleSizeBytes / 1024).toFixed(0)}KB`;
       const status = s.status === "active" ? pc.green("active") : pc.red("disabled");
       console.log(
-        `  ${s.siteSlug.padEnd(25)}${size.padEnd(10)}${String(s.viewCount).padEnd(10)}${status}`,
+        `  ${plain(s.siteSlug).padEnd(25)}${size.padEnd(10)}${String(s.viewCount).padEnd(10)}${status}`,
       );
     }
     console.log();

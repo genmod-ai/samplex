@@ -5,10 +5,11 @@ import pc from "picocolors";
 import { Spinner } from "picospinner";
 import * as tar from "tar";
 import { rpcUpload } from "../lib/api.js";
-import { loadProjectConfig, saveProjectConfig } from "../lib/config.js";
-import { env } from "../lib/env.js";
+import { loadProjectConfig, PROJECT_CONFIG_FILE, saveProjectConfig } from "../lib/config.js";
 import { log } from "../lib/logger.js";
-import { validateSlug } from "../lib/validate.js";
+import { organizationFor, ownerText, siteOf, type OwnerOptions } from "../lib/organization.js";
+import { plain } from "../lib/text.js";
+import { assertSlug } from "../lib/validate.js";
 
 const OUTPUT_DIRS = ["dist", "build", "out", ".output/public"];
 
@@ -53,42 +54,46 @@ function walkDir(dirPath: string, root?: string): { files: string[]; totalSize: 
 
 export async function deployCommand(
   dir?: string,
-  options?: { slug?: string; name?: string; org?: string },
+  options?: { slug?: string; name?: string } & OwnerOptions,
 ): Promise<void> {
-  const spinner = new Spinner("Preparing deploy...");
+  let spinner = new Spinner("Preparing deploy...");
   spinner.start();
 
   try {
     const outputDir = findOutputDir(dir);
     log.debug("Output directory:", outputDir);
+
+    const projectConfig = loadProjectConfig();
+    const organizationId = organizationFor(options, projectConfig);
+    // Resolve slug: --slug flag > .samplex.config.json > let server generate one
+    const saved = siteOf(projectConfig, organizationId);
+    const slug = options?.slug || saved.slug;
+    const name = options?.name || saved.name;
+    if (slug) assertSlug(slug);
+
+    // The file can come from somebody else, so show what it selects before the upload.
+    const fromFile = (inFile: boolean) => (inFile ? ` (from ${PROJECT_CONFIG_FILE})` : "");
+    spinner.info(
+      `Deploying to ${ownerText(organizationId)}${fromFile(!!organizationId && options?.org === undefined)}, ` +
+        (slug ? `site ${pc.bold(slug)}${fromFile(!options?.slug)}` : "a new site"),
+    );
+    if (projectConfig?.slug && !slug) {
+      console.log(
+        pc.yellow(
+          `The slug "${plain(projectConfig.slug)}" in ${PROJECT_CONFIG_FILE} is a site of ` +
+            `${ownerText(projectConfig.organizationId)}. To update an existing site, add --slug <slug>.`,
+        ),
+      );
+    }
+
+    spinner = new Spinner("Reading files...");
+    spinner.start();
     const { files: entries, totalSize } = walkDir(outputDir);
     const fileCount = entries.length;
-
     spinner.setText(
       `Found ${fileCount} files (${(totalSize / 1024).toFixed(1)}KB) in ${outputDir}`,
     );
     log.debug("Total size:", totalSize, "bytes,", fileCount, "files");
-
-    // Resolve slug: --slug flag > .samplex.config.json > let server generate one
-    const projectConfig = loadProjectConfig();
-    const slug = options?.slug || projectConfig?.slug;
-
-    // Resolve org context: --org flag > config file > org API key auto-detect
-    const orgId = options?.org || projectConfig?.organizationId;
-    const isOrgApiKey = env.SAMPLEX_API_KEY?.startsWith("org_");
-    const isOrgContext = orgId || isOrgApiKey;
-    if (slug) {
-      const slugError = validateSlug(slug);
-      if (slugError) {
-        spinner.fail(pc.red(`Invalid slug "${slug}": ${slugError}`));
-        process.exit(1);
-      }
-      log.debug(
-        "Using slug:",
-        slug,
-        options?.slug ? "(from --slug)" : "(from .samplex.config.json)",
-      );
-    }
 
     // Create tar.gz archive
     spinner.setText("Creating archive...");
@@ -123,11 +128,6 @@ export async function deployCommand(
     spinner.setText("Uploading...");
     const archiveBlob = new Blob([archiveBuffer], { type: "application/gzip" });
 
-    // For org API keys: server resolves org from the key via orgSiteRouter
-    // For --org flag or config: pass organizationId explicitly
-    const procedure = isOrgContext ? "orgSite.upload" : "site.upload";
-    const extraInput = orgId ? { organizationId: orgId } : {};
-
     const result = await rpcUpload<{
       siteId: string;
       url: string;
@@ -135,31 +135,46 @@ export async function deployCommand(
       filesUploaded: number;
       totalSize: number;
     }>(
-      procedure,
+      organizationId ? "orgSite.upload" : "site.upload",
       { blob: archiveBlob, fieldName: "archive" },
       {
         sha256,
         ...(slug && { slug }),
-        ...((options?.name || projectConfig?.name) && {
-          name: options?.name || projectConfig?.name,
-        }),
-        ...extraInput,
+        ...(name && { name }),
+        ...(organizationId && { organizationId }),
       },
     );
 
-    // Save slug + name + org to .samplex.config.json so subsequent deploys update the same site
-    saveProjectConfig({
-      slug: result.siteSlug,
-      ...(options?.name && { name: options.name }),
-      ...(orgId && { organizationId: orgId }),
-    });
+    // Save slug + name + org to .samplex.config.json so subsequent deploys update the same site.
+    // `--personal` is for one deploy: the file of an organization's project can be shared with a team.
+    const keepsFile = !organizationId && projectConfig?.organizationId !== undefined;
+    let saveError: unknown;
+    try {
+      if (!keepsFile) saveProjectConfig({ slug: result.siteSlug, name, organizationId });
+    } catch (error) {
+      saveError = error;
+    }
 
     spinner.succeed(
       pc.green(
-        `Deployed to ${pc.bold(result.url)}` +
-          ` (${result.filesUploaded} files, ${(result.totalSize / 1024).toFixed(1)}KB)`,
+        `Deployed to ${pc.bold(plain(result.url))}` +
+          ` (${result.filesUploaded} files, ${(result.totalSize / 1024).toFixed(1)}KB, ${ownerText(organizationId)})`,
       ),
     );
+    // The site is live, so this is not a failed deploy.
+    if (saveError) {
+      console.error(
+        pc.yellow(
+          `Cannot save ${PROJECT_CONFIG_FILE}: ${saveError instanceof Error ? saveError.message : "Unknown error"} ` +
+            `To update this site again, use --slug ${plain(result.siteSlug)}.`,
+        ),
+      );
+    }
+    if (keepsFile) {
+      console.log(
+        `${PROJECT_CONFIG_FILE} is not changed. To update this site again, use --personal --slug ${plain(result.siteSlug)}.`,
+      );
+    }
   } catch (error) {
     spinner.fail(`Deploy failed: ${error instanceof Error ? error.message : "Unknown error"}`);
     process.exit(1);

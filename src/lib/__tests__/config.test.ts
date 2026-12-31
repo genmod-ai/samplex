@@ -125,13 +125,30 @@ describe("project config", () => {
     }
   });
 
-  it("returns null when project config contains corrupted JSON", async () => {
+  it("stops at a project config that is damaged, and does not go on without it", async () => {
     const originalCwd = process.cwd();
     process.chdir(tempDir);
     try {
-      writeFileSync(join(tempDir, ".samplex.config.json"), "{corrupted: not valid json!!!");
       const { loadProjectConfig } = await loadConfigModule();
-      expect(loadProjectConfig()).toBeNull();
+      for (const text of ["{ not json", "[]", "null", '{"organizationId":{"a":1}}']) {
+        writeFileSync(".samplex.config.json", text);
+        expect(() => loadProjectConfig(), text).toThrow(".samplex.config.json");
+      }
+    } finally {
+      process.chdir(originalCwd);
+    }
+  });
+
+  it("reads an empty field as no field, and a file with a byte order mark", async () => {
+    const originalCwd = process.cwd();
+    process.chdir(tempDir);
+    try {
+      const { loadProjectConfig } = await loadConfigModule();
+      writeFileSync(
+        ".samplex.config.json",
+        '\uFEFF{"slug":"my-site","name":null,"organizationId":" "}',
+      );
+      expect(loadProjectConfig()).toEqual({ slug: "my-site" });
     } finally {
       process.chdir(originalCwd);
     }

@@ -2,6 +2,7 @@ import { loadCredentials, saveCredentials, clearCredentials } from "./config";
 import { env } from "./env";
 import { apiFetch, apiUrl, UPLOAD_TIMEOUT_MS } from "./http";
 import { log } from "./logger";
+import { plain } from "./text";
 import { CLI_VERSION } from "./version";
 
 function getUpgradeHint(): string {
@@ -16,7 +17,7 @@ function getUpgradeHint(): string {
 
 function checkUpgradeRequired(response: Response): void {
   if (response.status === 426) {
-    const minVersion = response.headers.get("X-Min-CLI-Version") || "latest";
+    const minVersion = plain(response.headers.get("X-Min-CLI-Version") || "latest", 40);
     throw new Error(
       `This CLI version (${CLI_VERSION}) is outdated. ` +
         `Minimum required: ${minVersion}. ` +
@@ -25,7 +26,7 @@ function checkUpgradeRequired(response: Response): void {
   }
 }
 
-function handleResponseErrors(response: Response): void {
+async function handleResponseErrors(response: Response): Promise<void> {
   checkUpgradeRequired(response);
 
   if (response.status === 401) {
@@ -37,6 +38,11 @@ function handleResponseErrors(response: Response): void {
         ? "API key is invalid or expired. Check your SAMPLEX_API_KEY environment variable."
         : "Session expired. Run `samplex login` again.",
     );
+  }
+  if (!response.ok) {
+    const text = await response.text();
+    log.debug("  error body:", plain(text, Infinity));
+    throw new Error(errorText(text));
   }
 }
 
@@ -109,6 +115,23 @@ async function requireAuth(): Promise<Record<string, string>> {
   return { Authorization: `Bearer ${credentials.accessToken}` };
 }
 
+/** The server's own message and the reasons with it, or the body itself when it is not the server's JSON. */
+function errorText(body: string): string {
+  let error: { message?: unknown; data?: { issues?: unknown } } | undefined;
+  try {
+    const parsed = JSON.parse(body);
+    error = parsed?.json ?? parsed;
+  } catch {
+    /* not JSON */
+  }
+  if (typeof error?.message !== "string" || error.message === "") return plain(body);
+  const issues = Array.isArray(error.data?.issues) ? error.data.issues : [];
+  const reasons = issues
+    .filter((issue) => typeof issue?.message === "string")
+    .map((issue) => [...(Array.isArray(issue.path) ? issue.path : []), issue.message].join(": "));
+  return plain([error.message, ...reasons].join(". "));
+}
+
 export async function rpc<T = unknown>(procedure: string, input?: unknown): Promise<T> {
   const authHeaders = await requireAuth();
 
@@ -130,13 +153,7 @@ export async function rpc<T = unknown>(procedure: string, input?: unknown): Prom
 
   const response = await apiFetch(url, { method: "POST", headers, body });
 
-  handleResponseErrors(response);
-
-  if (!response.ok) {
-    const text = await response.text();
-    log.debug("  error body:", text);
-    throw new Error(text);
-  }
+  await handleResponseErrors(response);
 
   const result = (await response.json()) as T;
   log.debug("  result:", JSON.stringify(result));
@@ -181,13 +198,7 @@ export async function rpcUpload<T = unknown>(
     timeoutMs: UPLOAD_TIMEOUT_MS,
   });
 
-  handleResponseErrors(response);
-
-  if (!response.ok) {
-    const text = await response.text();
-    log.debug("  error body:", text);
-    throw new Error(text);
-  }
+  await handleResponseErrors(response);
 
   // oRPC RPC response format: { json, meta }
   const rpcResult = (await response.json()) as { json: T; meta: unknown[] };
