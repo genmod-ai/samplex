@@ -166,7 +166,7 @@ export async function deployCommand(
       console.error(
         pc.yellow(
           `Cannot save ${PROJECT_CONFIG_FILE}: ${saveError instanceof Error ? saveError.message : "Unknown error"} ` +
-            `To update this site again, use --slug ${plain(result.siteSlug)}.`,
+            `To update this site again, use ${organizationId ? `--org ${plain(organizationId)} ` : ""}--slug ${plain(result.siteSlug)}.`,
         ),
       );
     }

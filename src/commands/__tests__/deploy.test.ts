@@ -467,9 +467,9 @@ describe("organization deploy routing", () => {
     saveProjectConfigMock.mockImplementationOnce(() => {
       throw new Error("read-only");
     });
-    await deployCommand();
+    await deployCommand(undefined, { org: "org-1" });
     expect(spinner.succeed).toHaveBeenCalledOnce();
-    expect(print.mock.calls.flat().join()).toContain("--slug my-site");
+    expect(print.mock.calls.flat().join()).toContain("--org org-1 --slug my-site");
   });
 
   it("refuses an empty --org, and --org with --personal", async () => {
