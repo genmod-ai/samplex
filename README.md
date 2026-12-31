@@ -58,13 +58,40 @@ samplex init --slug my-site --name "My Site"
 
 - `--slug <slug>` — Set the site slug (used in the preview URL)
 - `--name <name>` — Set a display name for the site
+- `--org <organizationId>` — Use an organization, and not your personal account (`deploy`, `list`, `delete`, `init`)
+- `--personal` — Use your personal account, and not the organization of the project
 - `-v, --version` — Print the CLI version
+
+## Organizations
+
+Find the ID of your organization on its **Keys** page. Save it for the project:
+
+```bash
+samplex init --org <organizationId>
+samplex deploy ./dist
+```
+
+`samplex deploy --org <organizationId>` also saves the ID. To delete a site of an
+organization, always give `--org`.
+
+`samplex deploy --personal` deploys to your personal account one time, and does not change the project config of an
+organization. To update the same personal site again, add its slug: `--personal --slug <slug>`. To use your
+personal account for the project again, run `samplex init --personal`.
+
+A slug in the project config is for one account. When you deploy to a different account, `samplex` makes a new site. To
+update an existing site there, add `--slug <slug>`.
+
+In CI, set `SAMPLEX_API_KEY` to an organization API key with the permission to deploy. Give the ID and the slug, so that each run updates the same site:
+
+```bash
+npx samplex deploy ./dist --org <organizationId> --slug my-site
+```
 
 ## How it works
 
 1. Builds are archived as a `.tar.gz` with a SHA-256 integrity hash
 2. Uploaded to sample.app via authenticated API
-3. Served on a unique preview URL like `my-site--username.sample.app`
+3. Served on a unique preview URL like `my-site--username.sample.app`, or `my-site--organization.sample.app`
 
 ## License
 

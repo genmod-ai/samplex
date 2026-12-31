@@ -1,18 +1,33 @@
 import pc from "picocolors";
-import { loadProjectConfig, saveProjectConfig } from "../lib/config.js";
-import { validateSlug } from "../lib/validate.js";
+import { loadProjectConfig, PROJECT_CONFIG_FILE, saveProjectConfig } from "../lib/config.js";
+import { ownerText, siteOf, ownerOf, type OwnerOptions } from "../lib/organization.js";
+import { plain } from "../lib/text.js";
+import { assertSlug } from "../lib/validate.js";
 
-export async function initCommand(options: { slug?: string; name?: string }): Promise<void> {
+export async function initCommand(
+  options: { slug?: string; name?: string } & OwnerOptions,
+): Promise<void> {
+  try {
+    init(options);
+  } catch (error) {
+    console.error(pc.red(error instanceof Error ? error.message : "Unknown error"));
+    process.exit(1);
+  }
+}
+
+function init(options: { slug?: string; name?: string } & OwnerOptions): void {
   const existing = loadProjectConfig();
+  const changesOwner = options.org !== undefined || options.personal === true;
 
-  if (!options.slug && !options.name) {
-    // Show current config
+  if (!options.slug && !options.name && !changesOwner) {
     if (existing) {
-      console.log(pc.bold("Current .samplex.config.json config:"));
-      if (existing.slug) console.log(`  slug: ${pc.cyan(existing.slug)}`);
-      if (existing.name) console.log(`  name: ${existing.name}`);
+      console.log(pc.bold(`Current ${PROJECT_CONFIG_FILE} config:`));
+      if (existing.slug) console.log(`  slug: ${pc.cyan(plain(existing.slug))}`);
+      if (existing.name) console.log(`  name: ${plain(existing.name)}`);
+      if (existing.organizationId)
+        console.log(`  organizationId: ${pc.cyan(plain(existing.organizationId))}`);
     } else {
-      console.log("No .samplex.config.json found in this directory.");
+      console.log(`No ${PROJECT_CONFIG_FILE} found in this directory.`);
       console.log(
         `Run ${pc.cyan("samplex init --slug <slug>")} to create one, or it will be created on first deploy.`,
       );
@@ -20,32 +35,30 @@ export async function initCommand(options: { slug?: string; name?: string }): Pr
     return;
   }
 
-  if (options.slug) {
-    const slug = options.slug.toLowerCase().trim();
-    const error = validateSlug(slug);
-    if (error) {
-      console.error(pc.red(`Invalid slug "${slug}": ${error}`));
-      process.exit(1);
-    }
-    options.slug = slug;
-  }
+  const slug = options.slug ? options.slug.toLowerCase().trim() : undefined;
+  if (slug !== undefined) assertSlug(slug);
 
-  const config: Record<string, string> = {};
-  if (options.slug) config.slug = options.slug;
-  if (options.name) config.name = options.name;
+  const organizationId = ownerOf(options, existing);
+  const saved = siteOf(existing, organizationId);
+  saveProjectConfig({ slug: slug || saved.slug, name: options.name || saved.name, organizationId });
 
-  saveProjectConfig(config);
-
-  console.log(pc.green("Saved .samplex.config.json"));
-  if (options.slug) {
-    console.log(`  slug: ${pc.cyan(options.slug)}`);
-    if (existing?.slug && existing.slug !== options.slug) {
+  console.log(pc.green(`Saved ${PROJECT_CONFIG_FILE}`));
+  if (slug) {
+    console.log(`  slug: ${pc.cyan(slug)}`);
+    if (saved.slug && saved.slug !== slug) {
       console.log(
-        pc.yellow(`  (changed from "${existing.slug}" — next deploy will create a new site)`),
+        pc.yellow(`  (changed from "${plain(saved.slug)}" — next deploy will create a new site)`),
       );
     }
   }
-  if (options.name) {
-    console.log(`  name: ${options.name}`);
+  if (options.name) console.log(`  name: ${options.name}`);
+  if (changesOwner) {
+    console.log(`  sites go to ${pc.cyan(ownerText(organizationId))}`);
+    if (existing?.slug && !saved.slug && !slug)
+      console.log(
+        pc.yellow(
+          `  (removed the slug "${plain(existing.slug)}": it is a site of ${ownerText(existing.organizationId)})`,
+        ),
+      );
   }
 }

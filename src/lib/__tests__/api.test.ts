@@ -354,6 +354,27 @@ describe("non-401 errors with SAMPLEX_API_KEY", () => {
     expect(mockClearCredentials).not.toHaveBeenCalled();
   });
 
+  it("shows the message of a server error, on one line", async () => {
+    mockEnv.SAMPLEX_API_KEY = "org_test";
+    const answer = (body: string) =>
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(body, { status: 403 }));
+    answer(JSON.stringify({ code: "FORBIDDEN", message: "Not a member of this organization" }));
+    await expect(rpc("orgSite.list")).rejects.toThrow(/^Not a member of this organization$/);
+    const invalid = {
+      message: "Input validation failed",
+      data: { issues: [{ path: ["slug"], message: "Too small" }, { message: "No name" }] },
+    };
+    // An upload has the error one level lower.
+    for (const body of [invalid, { json: invalid }]) {
+      answer(JSON.stringify(body));
+      await expect(rpc("site.delete")).rejects.toThrow(
+        /^Input validation failed\. slug: Too small\. No name$/,
+      );
+    }
+    answer("bad\n\u001b[2Jgateway");
+    await expect(rpc("orgSite.list")).rejects.toThrow(/^bad \[2Jgateway$/);
+  });
+
   it("rpcUpload: on 500 with API key, throws with response body text", async () => {
     mockEnv.SAMPLEX_API_KEY = "sk_test_key_123";
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(makeResponse(500, "Internal Server Error"));
