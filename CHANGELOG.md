@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.7](https://github.com/genmod-ai/samplex/compare/0.1.6...0.1.7) (2026-12-31)
+
+
+### Features
+
+* deploy, list and delete the sites of an organization ([#5](https://github.com/genmod-ai/samplex/issues/5)) ([e8f1750](https://github.com/genmod-ai/samplex/commit/e8f17501d89a35711e62fe502027e6b10f20b2d7))
+
 ## [0.1.6](https://github.com/genmod-ai/samplex/compare/0.1.5...0.1.6) (2026-03-15)
 
 
