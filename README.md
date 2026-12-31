@@ -74,7 +74,8 @@ samplex deploy ./dist
 `samplex deploy --org <organizationId>` also saves the ID. To delete a site of an
 organization, always give `--org`.
 
-`samplex deploy --personal` deploys to your personal account one time, and does not change the project config. To use your
+`samplex deploy --personal` deploys to your personal account one time, and does not change the project config of an
+organization. To update the same personal site again, add its slug: `--personal --slug <slug>`. To use your
 personal account for the project again, run `samplex init --personal`.
 
 A slug in the project config is for one account. When you deploy to a different account, `samplex` makes a new site. To
