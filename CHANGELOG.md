@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.8](https://github.com/genmod-ai/samplex/compare/0.1.7...0.1.8) (2027-01-02)
+
+
+### Bug Fixes
+
+* keep a login working after its first refresh ([#7](https://github.com/genmod-ai/samplex/issues/7)) ([4eb5a9c](https://github.com/genmod-ai/samplex/commit/4eb5a9cc1c7075e64d89b16c262fe370a8425ca9))
+
 ## [0.1.7](https://github.com/genmod-ai/samplex/compare/0.1.6...0.1.7) (2026-12-31)
 
 
