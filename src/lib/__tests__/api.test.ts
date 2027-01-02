@@ -433,8 +433,11 @@ describe("token refresh", () => {
 
     expect(spy).toHaveBeenCalledTimes(2);
     // First fetch must be the refresh endpoint
-    const [refreshUrl] = spy.mock.calls[0]!;
+    const [refreshUrl, refreshInit] = spy.mock.calls[0]!;
     expect(refreshUrl).toContain("/api/auth/oauth2/token");
+    // Without the resource the server answers a token that its API does not accept
+    const sent = new URLSearchParams(refreshInit?.body as URLSearchParams);
+    expect(sent.get("resource")).toMatch(/^https?:\/\/.+\/api\/auth$/);
     // New credentials must be saved
     expect(mockSaveCredentials).toHaveBeenCalledWith(
       expect.objectContaining({ accessToken: "new-access-token" }),
