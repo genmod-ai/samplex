@@ -66,6 +66,8 @@ async function getValidCredentials() {
         grant_type: "refresh_token",
         refresh_token: credentials.refreshToken,
         client_id: "samplex-cli",
+        // As at login: without it the server answers a token that its API does not accept.
+        resource: apiUrl("/api/auth"),
       }),
     });
 
